@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.0.0 - 2026-12-05
+
+- **Complete Native Rust Rebuild (`rust-trainer/`)**: Rebuilt **Half Sword Trainer — The Fool's Favour** from scratch in Rust (`eframe`/`egui` 0.29, Win32 process/memory & DWM APIs, pure-Rust RFC 6234 SHA-256, and embedded multi-resolution icon/`VERSIONINFO` resources) as a standalone Windows x64 executable with zero `.NET` runtime dependency.
+- **Redesigned UI & Plain-English Controls**:
+  - Replaced the single long WinForms scroll stack with a 4-tab dark-gold medieval layout (`PLAYER & ENEMIES`, `STRENGTH & SPEED`, `MONEY & CAREER`, `SAVE REPAIR & LOGS`), an always-visible 4-card telemetry deck (**HEALTH**, **STAMINA**, **CONSCIOUSNESS**, and **MATCH ACTIONS**), an embedded jester portrait with **Quick Presets**, and inline confirmation banners.
+  - Renamed every toggle, badge, and action to direct, scannable names (`Invulnerability (God Mode)`, `Infinite Health & No Bleeding`, `Infinite Stamina`, `Never Knocked Out`, `Unbreakable Legs`, `No Pain`, `No Exhaustion`, `Normal Body Temperature`, `Weak Enemies`, `Super Strength`, `No Armor Weight Penalty`, `Unlock All Combat Moves`, `Game Speed`, `Damage Multipliers`, `Money`, `Rank Reputation`, `Character Size & Build`, `Repair Bloated Save`).
+- **New & Expanded Features**:
+  - **Global In-Game Hotkeys (`F1`–`F9`)**: Toggle core options (`F1`–`F7`), trigger one-shot `Heal Now` (`F8`), or `Turn All Off` (`F9`) while Half Sword is focused, with a header `HOTKEYS (F1-F9): ON / OFF` toggle.
+  - **Quick Presets**: One-click **God Mode**, **Infinite Stamina**, **Super Juggernaut**, and **Slow-Mo (0.6x)** loadouts plus **ALL OFF**.
+  - **Heal Now (`[F8]`)**: Instant one-shot full mend for all 12 health zones, bleeding, stamina, consciousness, exhaustion, pain, and leg strain/dislocation.
+  - **3-Mode Weak Enemies**: Choose between **1-Hit Kill / KO** (`<= 1` HP & consciousness, `0` stamina), **0 Enemy Stamina** (full-HP fights against winded foes), and **Easy Knockouts** (`<= 15` consciousness, `<= 25` stamina).
+  - **Expanded Physics & Combat Controls**: Decoupled **No Armor Weight Penalty**, tunable **Unbreakable Legs & Stiffness** (`1.0x–5.0x` leg tonus), **Unlock All Combat Moves** (`Crouch`, `Dodge`, `Kick`, `Slomo`), and reversible **Damage Multipliers** (`Player Damage` `0.0x–5.0x`, `Enemy Damage` `0.0x–10.0x`).
+  - **Expanded Money, Career & Save Tools**: Quick **Money** grants (`+1,000`, `+10,000`, `+100,000`, `MAX (1B)`), optional **Height** / **Body Fat** / **Skill** next-spawn overrides alongside **Muscle / Weight** (`0–10`), interactive **Check Save Size** inspector before repair, **Open Backups Folder**, and live **Activity Log**.
+
+Validation: `cargo test` (8/8 unit, GVAS save-repair, and multi-resolution UI bounds/zero-overlap checks at `1060x720`, `1240x840`, and `1920x1080`) passed, `cargo rustc --release -- -D warnings` built with 0 warnings, `--self-test` passed, and `--verify-save-repair` reduced a temporary copy of a real Hotfix 4 `GameProgress.sav` from `45,321,988` to `1,831,457` bytes (`165 -> 0` Dead Opponents) with SHA-256 backup and unrelated-byte verification.
+
 ## v1.7.0 - 2026-11-27
 
 - Replaced **Joint Drive Force** (`Muscle Power`, which only drives `Dismembered Body Constraints` on severed limbs) with **Super Strength** (`1.0–50.0x`, default `3.0x`). Multiplies live physical-animation orientation/angular drive (`Orientation Strength`, `Angular Strength`), force ceilings (`Max Linear Force`, `Max Angular Force`), and grab limits (`R/L Grab Force Limit`), removes armor weight strength penalties (`Equipment Weight To Strength`, `Equipment Weight To Strength Upper` = `1`), and holds `All Body Tonus` (`100`) and upper/arm tonus (`>= 1`). Multiplied overrides restore cleanly to their original baselines when disabled.

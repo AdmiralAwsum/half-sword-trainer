@@ -1,0 +1,6 @@
+/target
+/dist
+/backups
+trainer-errors.log
+verification.txt
+inspection.txt
