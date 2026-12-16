@@ -1,6 +1,6 @@
 [package]
 name = "half-sword-trainer"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 description = "The Fool's Favour — Royal Folio standalone Rust trainer for Half Sword"
 build = "build.rs"

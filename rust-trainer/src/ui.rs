@@ -66,7 +66,6 @@ pub struct FoolsFavourApp {
     funds_input: i32,
     forge_weight: f64,
     forge_height: f64,
-    forge_fat: f64,
     forge_skill: f64,
     forge_include_extras: bool,
     forge_notice: Option<String>,
@@ -104,7 +103,6 @@ impl FoolsFavourApp {
             funds_input: 10_000,
             forge_weight: 0.5,
             forge_height: 0.5,
-            forge_fat: 0.0,
             forge_skill: 1.0,
             forge_include_extras: false,
             forge_notice: None,
@@ -619,15 +617,11 @@ impl FoolsFavourApp {
                 GREEN_VITAL,
                 card_w,
             );
-            let temp_sub = match snap.status.temperature {
-                Some(t) => format!("Temp: {t:.2}"),
-                None => "Temp: --".into(),
-            };
             vital_gauge_card(
                 ui,
                 "CONSCIOUSNESS",
                 snap.status.consciousness,
-                &temp_sub,
+                "KO Gauge",
                 GOLD_BRASS,
                 card_w,
             );
@@ -681,7 +675,7 @@ impl FoolsFavourApp {
                 combat_ready,
                 ButtonTone::Secondary,
             )
-            .on_hover_text("One-shot full heal: refills all 12 body zones, stamina, consciousness, and clears bleeding & pain.")
+            .on_hover_text("One-shot full heal: refills all 11 health zones, stamina, consciousness, and clears bleeding, pain, and leg breaks/dislocations.")
             .clicked()
             {
                 self.bridge.queue_command(PendingCommand::MendNow);
@@ -703,7 +697,7 @@ impl FoolsFavourApp {
                 combat_ready,
                 ButtonTone::Danger,
             )
-            .on_hover_text("Clears stuck death flags, finishes hostiles, and marks the active match won. Cannot be undone.");
+            .on_hover_text("In arena bouts, clears stuck death flags, finishes hostiles, and marks the match won. In Career Abyss, clears remaining souls and triggers the escape back to the Tavern. Cannot be undone.");
 
             if win_resp.clicked() && combat_ready {
                 if self.confirm_force_win {
@@ -784,7 +778,7 @@ impl FoolsFavourApp {
         });
     }
 
-    fn render_survival_tab(&mut self, ui: &mut Ui) {
+    fn render_survival_tab(&mut self, ui: &mut Ui, snap: &BridgeSnapshot) {
         draw_diamond_divider(ui, "Player Protection & Vitals", "Active In Match");
         ui.add_space(4.0);
 
@@ -808,7 +802,7 @@ impl FoolsFavourApp {
             changed |= folio_toggle_card(
                 ui,
                 "Infinite Health & No Bleeding",
-                "Keeps general and all 11 body-part health zones at 100 and stops bleeding.",
+                "Keeps general and all 10 body-part health zones at 100 and stops bleeding.",
                 Some("F2"),
                 &mut self.options.vital_restoration,
                 col_w,
@@ -864,28 +858,64 @@ impl FoolsFavourApp {
             .clicked();
         });
 
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            changed |= folio_toggle_card(
-                ui,
-                "No Exhaustion",
-                "Keeps exhaustion at 0 so stamina recovery never degrades.",
-                None,
-                &mut self.options.zero_exhaustion,
-                col_w,
-            )
-            .clicked();
+        changed |= folio_toggle_card(
+            ui,
+            "No Exhaustion",
+            "Keeps exhaustion at 0 so stamina recovery never degrades.",
+            None,
+            &mut self.options.zero_exhaustion,
+            ui.available_width(),
+        )
+        .clicked();
 
-            changed |= folio_toggle_card(
+        ui.add_space(6.0);
+        draw_diamond_divider(ui, "Teammates & Mercenaries", "Allies In Match & Career Roster");
+        ui.add_space(4.0);
+
+        let prev_allies = self.options.protect_allies;
+        card_frame(ui, self.options.protect_allies, |ui| {
+            let readout = if snap.session_available {
+                format!(
+                    "Allies {} | Wounded {}",
+                    snap.status.allies, snap.status.wounded_mercenaries
+                )
+            } else if self.options.protect_allies {
+                "Armed".into()
+            } else {
+                "Off".into()
+            };
+            toggle_header_row(
                 ui,
-                "Normal Body Temperature",
-                "Keeps body temperature at 1.0 (neutral default).",
+                "Protect & Heal Teammates (Mercenaries)",
+                "Keeps living teammates invulnerable at full health in combat and heals wounded career mercenaries so they never miss the next match.",
                 None,
-                &mut self.options.thermal_equilibrium,
-                col_w,
-            )
-            .on_hover_text("Does not alter armor insulation properties directly.")
-            .clicked();
+                &mut self.options.protect_allies,
+                Some(&readout),
+            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if heraldic_button(
+                    ui,
+                    "HEAL ALLIES & MERCENARIES",
+                    Vec2::new(196.0, 26.0),
+                    snap.session_available,
+                    ButtonTone::Secondary,
+                )
+                .on_hover_text("Heals living teammates in the current fight and restores wounded career mercenaries so they can fight next bout.")
+                .clicked()
+                {
+                    self.bridge.queue_command(PendingCommand::HealAllies);
+                }
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("One-shot heal (works in combat & Tavern).")
+                            .size(11.0)
+                            .color(SAGE_MUTED),
+                    )
+                    .truncate(),
+                );
+            });
         });
 
         ui.add_space(6.0);
@@ -922,6 +952,7 @@ impl FoolsFavourApp {
         });
 
         if changed
+            || prev_allies != self.options.protect_allies
             || prev_handicap != self.options.arena_handicap
             || prev_mode != self.options.handicap_mode
         {
@@ -974,31 +1005,16 @@ impl FoolsFavourApp {
 
         ui.add_space(6.0);
 
-        // No Armor Weight + Unlock All Moves row
-        let gap = 8.0;
-        let col_w = ((avail_w - gap) * 0.5).max(180.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            folio_toggle_card(
-                ui,
-                "No Armor Weight Penalty",
-                "Heavy armor moves and swings without dragging down your strength.",
-                None,
-                &mut self.options.weightless_armor,
-                col_w,
-            )
-            .on_hover_text("Reversibly holds Equipment Weight To Strength & Upper at 1.0.");
-
-            folio_toggle_card(
-                ui,
-                "Unlock All Combat Moves",
-                "Unlocks Crouch, Dodge, Kick, and Focus Slow-Mo skills on your fighter.",
-                None,
-                &mut self.options.master_footwork,
-                col_w,
-            )
-            .on_hover_text("Reversibly sets Skill Unlock Body Crouch/Dodge/Kick/Slomo when supported by the pawn.");
-        });
+        // No Armor Weight Penalty
+        folio_toggle_card(
+            ui,
+            "No Armor Weight Penalty",
+            "Heavy armor moves and swings without dragging down your strength.",
+            None,
+            &mut self.options.weightless_armor,
+            avail_w,
+        )
+        .on_hover_text("Reversibly holds Equipment Weight To Strength & Upper at 1.0.");
 
         ui.add_space(6.0);
 
@@ -1007,7 +1023,7 @@ impl FoolsFavourApp {
             toggle_header_row(
                 ui,
                 "Unbreakable Legs & Stiffness",
-                "Sets player-only Bone Snapping to 0, clears leg strain/pain, and stiffens leg joints.",
+                "Sets player-only Bone Snapping to 0, clears leg breaks/dislocations/pain, and stiffens leg joints.",
                 None,
                 &mut self.options.iron_stance,
                 Some(&format!("{:.2}x Tonus", self.options.leg_bracing_tonus)),
@@ -1301,9 +1317,8 @@ impl FoolsFavourApp {
                     );
                     let saved_readback = match snap.status.career_weight {
                         Some(w) => format!(
-                            "Saved Weight: {w:.2} | Height: {} | Fat: {} | Skill: {} (0 lean, 0.5 default, 2-10 giant). {}",
+                            "Saved Weight: {w:.2} | Height: {} | Skill: {} (0 lean, 0.5 default, 2-10 giant). {}",
                             snap.status.career_height.map(|v| format!("{v:.2}")).unwrap_or_else(|| "--".into()),
-                            snap.status.career_fat.map(|v| format!("{v:.2}")).unwrap_or_else(|| "--".into()),
                             snap.status.career_skill.map(|v| format!("{v:.2}")).unwrap_or_else(|| "--".into()),
                             if can_forge {
                                 "Ready to apply; spawn into a new match."
@@ -1330,11 +1345,6 @@ impl FoolsFavourApp {
                             weight: self.forge_weight,
                             height: if self.forge_include_extras {
                                 Some(self.forge_height)
-                            } else {
-                                None
-                            },
-                            fat: if self.forge_include_extras {
-                                Some(self.forge_fat)
                             } else {
                                 None
                             },
@@ -1385,12 +1395,12 @@ impl FoolsFavourApp {
             ui.add_space(4.0);
             ui.checkbox(
                 &mut self.forge_include_extras,
-                egui::RichText::new("Also override Height, Body Fat, and Character Skill")
+                egui::RichText::new("Also override Height and Character Skill")
                     .size(11.0)
                     .color(SAGE_MUTED),
             );
             if self.forge_include_extras {
-                let sw = ((avail_w - 300.0) / 3.0).clamp(80.0, 160.0);
+                let sw = ((avail_w - 220.0) * 0.5).clamp(90.0, 220.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Height:").size(11.0).color(SAGE_MUTED));
                     ui.scope(|ui| {
@@ -1401,15 +1411,7 @@ impl FoolsFavourApp {
                                 .clamping(egui::SliderClamping::Always),
                         );
                     });
-                    ui.label(egui::RichText::new("Fat:").size(11.0).color(SAGE_MUTED));
-                    ui.scope(|ui| {
-                        ui.spacing_mut().slider_width = sw;
-                        ui.add(
-                            egui::Slider::new(&mut self.forge_fat, -1.0..=1.0)
-                                .step_by(0.05)
-                                .clamping(egui::SliderClamping::Always),
-                        );
-                    });
+                    ui.add_space(10.0);
                     ui.label(egui::RichText::new("Skill:").size(11.0).color(SAGE_MUTED));
                     ui.scope(|ui| {
                         ui.spacing_mut().slider_width = sw;
@@ -1449,7 +1451,7 @@ impl FoolsFavourApp {
                     );
                     ui.label(
                         egui::RichText::new(
-                            "Clears only the Dead Opponents history array while preserving all other bytes.",
+                            "Clears accumulated Dead Opponents entries in GameProgress.sav while preserving all other bytes.",
                         )
                         .size(11.0)
                         .color(SAGE_MUTED),
@@ -1649,7 +1651,7 @@ impl FoolsFavourApp {
                     |ui| {
                         ui.label(
                             egui::RichText::new(format!(
-                                "Money: {}  •  Rank Rep: {}  •  Half Sword 0.7 Hotfix 4 (Build 26820056)",
+                                "Money: {}  •  Rank Rep: {}  •  Half Sword 0.6.1.5 (Build 24185754)",
                                 snap.status.funds, snap.status.rank_reputation
                             ))
                             .size(11.0)
@@ -1740,7 +1742,7 @@ impl FoolsFavourApp {
                             )
                             .auto_shrink([false, false])
                             .show(ui, |ui| match self.active_tab {
-                                FolioTab::SurvivalArena => self.render_survival_tab(ui),
+                                FolioTab::SurvivalArena => self.render_survival_tab(ui, snap),
                                 FolioTab::PhysicsMight => self.render_physics_tab(ui, snap),
                                 FolioTab::CareerTreasury => self.render_career_tab(ui, snap),
                                 FolioTab::ArchiveLogs => self.render_archive_tab(ctx, ui, snap),
@@ -1872,7 +1874,6 @@ pub fn verify_staging(log: &mut dyn Write) -> Result<(), String> {
         funds_input: 25_000,
         forge_weight: 0.5,
         forge_height: 0.5,
-        forge_fat: 0.0,
         forge_skill: 1.0,
         forge_include_extras: true,
         forge_notice: None,
@@ -1899,14 +1900,14 @@ pub fn verify_staging(log: &mut dyn Write) -> Result<(), String> {
     snap.status.stamina = Some(100.0);
     snap.status.consciousness = Some(100.0);
     snap.status.exhaustion = Some(0.0);
-    snap.status.temperature = Some(1.0);
     snap.status.speed = Some(1.0);
     snap.status.opponents = 3;
+    snap.status.allies = 2;
+    snap.status.wounded_mercenaries = 1;
     snap.status.funds = 12605;
     snap.status.rank_reputation = 15515;
     snap.status.career_weight = Some(4.035);
     snap.status.career_height = Some(0.5);
-    snap.status.career_fat = Some(0.0);
     snap.status.career_skill = Some(1.0);
     snap.status.player_damage_rate = Some(1.0);
     snap.status.npc_damage_rate = Some(1.0);

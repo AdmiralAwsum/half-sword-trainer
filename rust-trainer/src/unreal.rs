@@ -404,19 +404,4 @@ impl Unreal {
         }
         Ok(p)
     }
-
-    pub fn try_boolean_property(
-        &mut self,
-        obj: &GameObject,
-        name: &str,
-    ) -> TrainerResult<Option<GameProperty>> {
-        let Some(p) = self.try_property(obj, name, "BoolProperty")? else {
-            return Ok(None);
-        };
-        let layout = self.memory.read_bytes(p.metadata + 0x70, 4)?;
-        if p.size != 1 || layout[1] != 0 || layout[2] != 1 || layout[3] != 255 {
-            return Ok(None);
-        }
-        Ok(Some(p))
-    }
 }

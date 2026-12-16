@@ -26,7 +26,6 @@ const HEALTH_NAMES: &[&str] = &[
     "Leg_L Health",
     "Neck Health",
     "Back Health",
-    "Heart Health",
     "Head Health (Crush)",
 ];
 const CONSCIOUSNESS_NAMES: &[&str] = &["Consciousness", "Consciousness Cap", "Consciousness 2 (Legs)"];
@@ -40,21 +39,14 @@ const STRENGTH_DOUBLE_NAMES: &[&str] = &[
 ];
 const STRENGTH_FLOAT_NAMES: &[&str] = &["Max Linear Force", "Max Angular Force"];
 const STRENGTH_TONUS_NAMES: &[&str] = &["Upper Body Tonus", "Arm R Tonus", "Arm L Tonus"];
-const LEG_ZERO_NAMES: &[&str] = &[
-    "Leg R Dislocation State",
-    "Leg L Dislocation State",
-    "Leg R Strain",
-    "Leg L Strain",
-    "Pain Leg R",
-    "Pain Leg L",
+const LEG_ZERO_NAMES: &[&str] = &["Pain Leg R", "Pain Leg L"];
+const LEG_CLEAR_BOOL_NAMES: &[&str] = &[
+    "Leg R Broken",
+    "Leg L Broken",
+    "Leg R Dislocated",
+    "Leg L Dislocated",
 ];
 const LEG_TONUS_NAMES: &[&str] = &["Leg R Tonus", "Leg L Tonus"];
-const FOOTWORK_SKILL_NAMES: &[&str] = &[
-    "Skill Unlock Body Crouch",
-    "Skill Unlock Body Dodge",
-    "Skill Unlock Body Kick",
-    "Skill Unlock Body Slomo",
-];
 
 #[derive(Debug, Clone)]
 pub struct TrainerStatus {
@@ -66,13 +58,13 @@ pub struct TrainerStatus {
     pub funds: i32,
     pub speed: Option<f64>,
     pub opponents: usize,
+    pub allies: usize,
+    pub wounded_mercenaries: i32,
     pub combat_ready: bool,
     pub exhaustion: Option<f64>,
-    pub temperature: Option<f64>,
     pub rank_reputation: i32,
     pub career_weight: Option<f64>,
     pub career_height: Option<f64>,
-    pub career_fat: Option<f64>,
     pub career_skill: Option<f64>,
     pub physique_editable: bool,
     pub player_damage_rate: Option<f64>,
@@ -90,13 +82,13 @@ impl Default for TrainerStatus {
             funds: 0,
             speed: None,
             opponents: 0,
+            allies: 0,
+            wounded_mercenaries: 0,
             combat_ready: false,
             exhaustion: None,
-            temperature: None,
             rank_reputation: 0,
             career_weight: None,
             career_height: None,
-            career_fat: None,
             career_skill: None,
             physique_editable: false,
             player_damage_rate: None,
@@ -121,15 +113,46 @@ struct OverrideEntry {
 
 struct ForceWinBindings {
     game_mode: Option<GameObject>,
+    abyss_level: Option<GameObject>,
     hostiles: Vec<GameObject>,
     controllers: Vec<GameObject>,
+}
+
+pub fn validate_tarray_header(raw: &[u8]) -> TrainerResult<i32> {
+    if raw.len() != 16 {
+        return Err(TrainerError::Fatal("Unexpected TArray header size.".into()));
+    }
+    let data_ptr = i64::from_le_bytes(raw[0..8].try_into().unwrap());
+    let array_num = i32::from_le_bytes(raw[8..12].try_into().unwrap());
+    let array_max = i32::from_le_bytes(raw[12..16].try_into().unwrap());
+    if array_num < 0 || array_max < array_num || (array_num > 0 && data_ptr <= 0x10000) {
+        return Err(TrainerError::Fatal(
+            "Invalid Unreal TArray header layout.".into(),
+        ));
+    }
+    Ok(array_num)
+}
+
+#[derive(Debug, Clone)]
+struct MercHealthMapLayout {
+    prop_offset: i32,
+    value_offset: i32,
+    elem_stride: i32,
+    field_offsets: [i32; 8],
+}
+
+pub fn bitset_is_allocated(words: &[u32], index: usize) -> bool {
+    let word_idx = index / 32;
+    let bit_idx = index % 32;
+    words
+        .get(word_idx)
+        .is_some_and(|&w| ((w >> bit_idx) & 1) != 0)
 }
 
 #[derive(Debug, Clone)]
 struct CareerForgeProperties {
     weight: GameProperty,
     height: Option<GameProperty>,
-    fat: Option<GameProperty>,
     skill: Option<GameProperty>,
 }
 
@@ -173,10 +196,13 @@ pub struct Trainer {
     world: Option<GameObject>,
     instance: GameObject,
     career_props: Option<CareerForgeProperties>,
+    merc_health_layout: Option<MercHealthMapLayout>,
     next_combat_scan: Instant,
     opponents: Vec<GameObject>,
+    allies: Vec<GameObject>,
     overrides: HashMap<(usize, String), OverrideEntry>,
     next_opponent_scan: Instant,
+    next_ally_scan: Instant,
     backed_up: bool,
     pub backup_path: Option<PathBuf>,
     notify: Box<dyn Fn(&str) + Send>,
@@ -215,10 +241,13 @@ impl Trainer {
             world: None,
             instance,
             career_props: None,
+            merc_health_layout: None,
             next_combat_scan: Instant::now(),
             opponents: Vec::new(),
+            allies: Vec::new(),
             overrides: HashMap::new(),
             next_opponent_scan: Instant::now(),
+            next_ally_scan: Instant::now(),
             backed_up: backup_path.is_some(),
             backup_path,
             notify,
@@ -399,12 +428,10 @@ impl Trainer {
                     "Stamina",
                     "Bleeding",
                     "Exhaustion",
-                    "Temperature",
                     "All Body Tonus",
                     "Equipment Weight To Strength",
                     "Equipment Weight To Strength Upper",
                     "Bone Snapping",
-                    "Legs Tonus Far Step",
                 ]
                 .iter(),
             )
@@ -413,6 +440,9 @@ impl Trainer {
         }
         for &name in STRENGTH_FLOAT_NAMES {
             let _ = self.float_property(&ply, name)?;
+        }
+        for &name in LEG_CLEAR_BOOL_NAMES {
+            let _ = self.unreal.boolean_property(&ply, name)?;
         }
         let _ = self.unreal.boolean_property(&ply, "Invulnerable")?;
         let _ = self.unreal.property(&ply, "Team Int", "IntProperty")?;
@@ -602,6 +632,61 @@ impl Trainer {
         self.put(obj, &p, &[u8::from(value)], reversible)
     }
 
+    fn restore_key(&mut self, key: (usize, String)) -> TrainerResult<()> {
+        let Some(entry) = self.overrides.remove(&key) else {
+            return Ok(());
+        };
+        let name = key.1;
+        match self.unreal.ensure_live(&entry.object) {
+            Ok(()) => {
+                let address = entry.object.address + entry.property.offset as usize;
+                match self
+                    .unreal
+                    .memory
+                    .read_bytes(address, entry.applied.len())
+                {
+                    Ok(cur) if cur == entry.applied => {
+                        if let Err(e) =
+                            self.unreal.memory.write_bytes(address, &entry.original)
+                        {
+                            match e {
+                                TrainerError::Transition(_) | TrainerError::Unavailable => {
+                                    (self.notify)(&format!(
+                                        "Skipped restoring {name} on unloaded object 0x{:X}: {e}",
+                                        entry.object.address
+                                    ));
+                                }
+                                TrainerError::Fatal(_) => return Err(e),
+                            }
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(TrainerError::Transition(_)) | Err(TrainerError::Unavailable) => {
+                        (self.notify)(&format!(
+                            "Skipped restoring {name} on unloaded object 0x{:X}",
+                            entry.object.address
+                        ));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(TrainerError::Transition(msg)) => {
+                (self.notify)(&format!(
+                    "Skipped restoring {name} on unloaded object 0x{:X}: {msg}",
+                    entry.object.address
+                ));
+            }
+            Err(TrainerError::Unavailable) => {
+                (self.notify)(&format!(
+                    "Skipped restoring {name} on unloaded object 0x{:X}: game exited.",
+                    entry.object.address
+                ));
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
     fn restore(&mut self, name: &str) -> TrainerResult<()> {
         let keys: Vec<(usize, String)> = self
             .overrides
@@ -610,56 +695,24 @@ impl Trainer {
             .cloned()
             .collect();
         for key in keys {
-            if let Some(entry) = self.overrides.remove(&key) {
-                match self.unreal.ensure_live(&entry.object) {
-                    Ok(()) => {
-                        let address = entry.object.address + entry.property.offset as usize;
-                        match self
-                            .unreal
-                            .memory
-                            .read_bytes(address, entry.applied.len())
-                        {
-                            Ok(cur) if cur == entry.applied => {
-                                if let Err(e) =
-                                    self.unreal.memory.write_bytes(address, &entry.original)
-                                {
-                                    match e {
-                                        TrainerError::Transition(_)
-                                        | TrainerError::Unavailable => {
-                                            (self.notify)(&format!(
-                                                "Skipped restoring {name} on unloaded object 0x{:X}: {e}",
-                                                entry.object.address
-                                            ));
-                                        }
-                                        TrainerError::Fatal(_) => return Err(e),
-                                    }
-                                }
-                            }
-                            Ok(_) => {}
-                            Err(TrainerError::Transition(_)) | Err(TrainerError::Unavailable) => {
-                                (self.notify)(&format!(
-                                    "Skipped restoring {name} on unloaded object 0x{:X}",
-                                    entry.object.address
-                                ));
-                            }
-                            Err(e) => return Err(e),
-                        }
-                    }
-                    Err(TrainerError::Transition(msg)) => {
-                        (self.notify)(&format!(
-                            "Skipped restoring {name} on unloaded object 0x{:X}: {msg}",
-                            entry.object.address
-                        ));
-                    }
-                    Err(TrainerError::Unavailable) => {
-                        (self.notify)(&format!(
-                            "Skipped restoring {name} on unloaded object 0x{:X}: game exited.",
-                            entry.object.address
-                        ));
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
+            self.restore_key(key)?;
+        }
+        Ok(())
+    }
+
+    fn restore_for(&mut self, obj_addr: usize, name: &str) -> TrainerResult<()> {
+        self.restore_key((obj_addr, name.to_string()))
+    }
+
+    fn restore_except(&mut self, excluded_addr: usize, name: &str) -> TrainerResult<()> {
+        let keys: Vec<(usize, String)> = self
+            .overrides
+            .keys()
+            .filter(|(addr, k)| k == name && *addr != excluded_addr)
+            .cloned()
+            .collect();
+        for key in keys {
+            self.restore_key(key)?;
         }
         Ok(())
     }
@@ -686,6 +739,251 @@ impl Trainer {
         Ok(!is_player && (team == 0 || player_team == 0 || team != player_team))
     }
 
+    fn ally(&mut self, obj: &GameObject) -> TrainerResult<bool> {
+        let ply = self.player()?.clone();
+        let team_prop = self.unreal.property(obj, "Team Int", "IntProperty")?;
+        let p_team_prop = self.unreal.property(&ply, "Team Int", "IntProperty")?;
+        let is_player_prop = self.unreal.property(obj, "Player", "BoolProperty")?;
+
+        let team = self
+            .unreal
+            .memory
+            .read_val::<i32>(obj.address + team_prop.offset as usize)?;
+        let player_team = self
+            .unreal
+            .memory
+            .read_val::<i32>(ply.address + p_team_prop.offset as usize)?;
+        let is_player = self
+            .unreal
+            .memory
+            .read_val::<u8>(obj.address + is_player_prop.offset as usize)?
+            != 0;
+        Ok(!is_player && team != 0 && player_team != 0 && team == player_team)
+    }
+
+    fn scan_allies(&mut self, ply: &GameObject) -> TrainerResult<Vec<GameObject>> {
+        let all = self.unreal.all_objects(false)?;
+        let mut found = Vec::new();
+        for o in all {
+            if o.address != ply.address
+                && o.outer == ply.outer
+                && self.unreal.is_a(&o, "Willie_BP_C")?
+                && self.ally(&o)?
+            {
+                found.push(o);
+            }
+        }
+        Ok(found)
+    }
+
+    fn heal_fighter_vitals(&mut self, fighter: &GameObject) -> TrainerResult<()> {
+        for &name in HEALTH_NAMES {
+            self.set_double(fighter, name, 100.0, false)?;
+        }
+        self.set_double(fighter, "Bleeding", 0.0, false)?;
+        self.set_double(fighter, "Stamina", 100.0, false)?;
+        self.set_double(fighter, "Exhaustion", 0.0, false)?;
+        for &name in CONSCIOUSNESS_NAMES {
+            self.set_double(fighter, name, 100.0, false)?;
+        }
+        for &name in PAIN_NAMES.iter().chain(LEG_ZERO_NAMES.iter()) {
+            self.set_double(fighter, name, 0.0, false)?;
+        }
+        for &name in OPTIONAL_PAIN_NAMES {
+            if let Some(p) = self
+                .unreal
+                .try_property(fighter, name, "DoubleProperty")?
+            {
+                if p.size == 8 {
+                    self.put(fighter, &p, &0.0f64.to_le_bytes(), false)?;
+                }
+            }
+        }
+        for &name in LEG_CLEAR_BOOL_NAMES {
+            self.set_bool(fighter, name, false, false)?;
+        }
+        Ok(())
+    }
+
+    fn merc_health_layout(&mut self) -> TrainerResult<MercHealthMapLayout> {
+        if let Some(cached) = &self.merc_health_layout {
+            return Ok(cached.clone());
+        }
+        let inst = self.instance.clone();
+        let prop = self
+            .unreal
+            .property(&inst, "Mercenaries Health", "MapProperty")?;
+        if prop.size != 80 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Mercenaries Health map size.".into(),
+            ));
+        }
+
+        let key_prop = self.unreal.memory.read_val::<i64>(prop.metadata + 0x70)? as usize;
+        let val_prop = self.unreal.memory.read_val::<i64>(prop.metadata + 0x78)? as usize;
+        if key_prop <= 0x10000 || val_prop <= 0x10000 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Mercenaries Health map metadata.".into(),
+            ));
+        }
+        let key_cls = self.unreal.memory.read_val::<i64>(key_prop + 8)? as usize;
+        let key_kind = self
+            .unreal
+            .name(self.unreal.memory.read_val::<i32>(key_cls)?)?;
+        let key_size = self.unreal.memory.read_val::<i32>(key_prop + 0x34)?;
+        if key_kind != "IntProperty" || key_size != 4 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Mercenaries Health key type.".into(),
+            ));
+        }
+
+        let val_cls = self.unreal.memory.read_val::<i64>(val_prop + 8)? as usize;
+        let val_kind = self
+            .unreal
+            .name(self.unreal.memory.read_val::<i32>(val_cls)?)?;
+        let val_size = self.unreal.memory.read_val::<i32>(val_prop + 0x34)?;
+        if val_kind != "StructProperty" || val_size != 64 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Mercenaries Health value type.".into(),
+            ));
+        }
+
+        let val_struct = self.unreal.memory.read_val::<i64>(val_prop + 0x70)? as usize;
+        let struct_size = self.unreal.memory.read_val::<i32>(val_struct + 0x58)?;
+        if struct_size != 64 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Str_Character_Body_Condition struct size.".into(),
+            ));
+        }
+        let mut offsets: Vec<i32> = self
+            .unreal
+            .properties(val_struct)?
+            .into_iter()
+            .filter(|m| m.kind == "DoubleProperty" && m.size == 8 && (0..=56).contains(&m.offset))
+            .map(|m| m.offset)
+            .collect();
+        offsets.sort_unstable();
+        if offsets.len() != 8 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Str_Character_Body_Condition field layout.".into(),
+            ));
+        }
+        let field_offsets: [i32; 8] = offsets
+            .try_into()
+            .map_err(|_| TrainerError::Fatal("Invalid mercenary body condition layout.".into()))?;
+
+        let value_offset = self.unreal.memory.read_val::<i32>(prop.metadata + 0x80)?;
+        let elem_stride = self.unreal.memory.read_val::<i32>(prop.metadata + 0x8C)?;
+        if value_offset < 4 || value_offset + 64 > elem_stride || elem_stride > 256 {
+            return Err(TrainerError::Fatal(
+                "Unsupported Mercenaries Health TMap stride layout.".into(),
+            ));
+        }
+
+        let layout = MercHealthMapLayout {
+            prop_offset: prop.offset,
+            value_offset,
+            elem_stride,
+            field_offsets,
+        };
+        self.merc_health_layout = Some(layout.clone());
+        Ok(layout)
+    }
+
+    fn wounded_mercenary_count(&mut self) -> TrainerResult<i32> {
+        let inst = self.instance.clone();
+        let Some(prop) = self
+            .unreal
+            .try_property(&inst, "Wounded Mercenaries IDs", "ArrayProperty")?
+        else {
+            return Ok(0);
+        };
+        if prop.size != 16 {
+            return Err(TrainerError::Fatal(
+                "Unexpected array size for Wounded Mercenaries IDs.".into(),
+            ));
+        }
+        let raw = self
+            .unreal
+            .memory
+            .read_bytes(inst.address + prop.offset as usize, 16)?;
+        validate_tarray_header(&raw)
+    }
+
+    fn heal_career_mercenaries(&mut self) -> TrainerResult<(usize, i32)> {
+        self.ensure_session()?;
+        let inst = self.instance.clone();
+        self.unreal.ensure_live(&inst)?;
+        let layout = self.merc_health_layout()?;
+
+        let map_raw = self
+            .unreal
+            .memory
+            .read_bytes(inst.address + layout.prop_offset as usize, 80)?;
+        let array_num = validate_tarray_header(&map_raw[0..16])?;
+        let num_bits = i32::from_le_bytes(map_raw[0x28..0x2C].try_into().unwrap());
+        let max_bits = i32::from_le_bytes(map_raw[0x2C..0x30].try_into().unwrap());
+        if num_bits != array_num || max_bits < num_bits || num_bits > 4096 {
+            return Err(TrainerError::Fatal(
+                "Invalid Mercenaries Health TMap allocation metadata.".into(),
+            ));
+        }
+
+        let mut healed_records = 0usize;
+        if array_num > 0 {
+            let data_ptr = i64::from_le_bytes(map_raw[0..8].try_into().unwrap()) as usize;
+            let words: Vec<u32> = if max_bits <= 128 {
+                (0..4)
+                    .map(|i| u32::from_le_bytes(map_raw[0x10 + i * 4..0x14 + i * 4].try_into().unwrap()))
+                    .collect()
+            } else {
+                let sec_ptr = i64::from_le_bytes(map_raw[0x20..0x28].try_into().unwrap()) as usize;
+                if sec_ptr <= 0x10000 {
+                    return Err(TrainerError::Fatal(
+                        "Invalid Mercenaries Health secondary bitset pointer.".into(),
+                    ));
+                }
+                let word_count = ((max_bits as usize) + 31) / 32;
+                let bytes = self.unreal.memory.read_bytes(sec_ptr, word_count * 4)?;
+                bytes
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect()
+            };
+
+            let full = 100.0f64.to_le_bytes();
+            for slot in 0..(array_num as usize) {
+                if !bitset_is_allocated(&words, slot) {
+                    continue;
+                }
+                let val_base = data_ptr
+                    + slot * (layout.elem_stride as usize)
+                    + (layout.value_offset as usize);
+                let mut slot_healed = false;
+                for &foff in &layout.field_offsets {
+                    let addr = val_base + (foff as usize);
+                    let cur = self.unreal.memory.read_val::<f64>(addr)?;
+                    if !cur.is_finite() {
+                        return Err(TrainerError::Fatal(
+                            "Invalid non-finite value in Mercenaries Health.".into(),
+                        ));
+                    }
+                    if cur < 100.0 {
+                        self.backup()?;
+                        self.unreal.memory.write_bytes(addr, &full)?;
+                        slot_healed = true;
+                    }
+                }
+                if slot_healed {
+                    healed_records += 1;
+                }
+            }
+        }
+
+        let cleared_wounded = self.clear_tarray(&inst, "Wounded Mercenaries IDs")?;
+        Ok((healed_records, cleared_wounded))
+    }
+
     pub fn apply(&mut self, options: &TrainerOptions) -> TrainerResult<()> {
         options.validate().map_err(TrainerError::Fatal)?;
         self.ensure_session()?;
@@ -709,6 +1007,10 @@ impl Trainer {
             if current != target {
                 self.put(&inst, &prop, &target.to_le_bytes(), false)?;
             }
+        }
+
+        if options.protect_allies {
+            self.heal_career_mercenaries()?;
         }
 
         if options.custom_damage_rates {
@@ -766,7 +1068,7 @@ impl Trainer {
         if options.sovereign_ward {
             self.set_bool(&ply, "Invulnerable", true, true)?;
         } else {
-            self.restore("Invulnerable")?;
+            self.restore_for(ply.address, "Invulnerable")?;
         }
 
         if options.vital_restoration {
@@ -782,10 +1084,6 @@ impl Trainer {
 
         if options.zero_exhaustion {
             self.set_double(&ply, "Exhaustion", 0.0, false)?;
-        }
-
-        if options.thermal_equilibrium {
-            self.set_double(&ply, "Temperature", 1.0, false)?;
         }
 
         if options.unshakable_composure {
@@ -846,25 +1144,15 @@ impl Trainer {
             for &name in LEG_ZERO_NAMES {
                 self.set_double(&ply, name, 0.0, false)?;
             }
+            for &name in LEG_CLEAR_BOOL_NAMES {
+                self.set_bool(&ply, name, false, false)?;
+            }
             self.set_double(&ply, "Consciousness 2 (Legs)", 100.0, false)?;
-            self.set_double(&ply, "Legs Tonus Far Step", 1.0, false)?;
             for &name in LEG_TONUS_NAMES {
                 self.set_double(&ply, name, options.leg_bracing_tonus, false)?;
             }
         } else {
             self.restore("Bone Snapping")?;
-        }
-
-        if options.master_footwork {
-            for &name in FOOTWORK_SKILL_NAMES {
-                if let Some(p) = self.unreal.try_boolean_property(&ply, name)? {
-                    self.put(&ply, &p, &[1u8], true)?;
-                }
-            }
-        } else {
-            for &name in FOOTWORK_SKILL_NAMES {
-                self.restore(name)?;
-            }
         }
 
         if options.arena_handicap {
@@ -918,26 +1206,105 @@ impl Trainer {
             self.next_opponent_scan = Instant::now();
         }
 
+        if options.protect_allies {
+            if Instant::now() >= self.next_ally_scan {
+                self.allies = self.scan_allies(&ply)?;
+                self.next_ally_scan = Instant::now() + Duration::from_secs(1);
+            }
+
+            let list = self.allies.clone();
+            for ally in list {
+                self.unreal.ensure_live(&ally)?;
+                if !self.ally(&ally)? {
+                    continue;
+                }
+                let health = self.number(&ally, "Health")?;
+                if health <= 0.0 {
+                    continue;
+                }
+                self.set_bool(&ally, "Invulnerable", true, true)?;
+                self.heal_fighter_vitals(&ally)?;
+            }
+        } else {
+            self.restore_except(ply.address, "Invulnerable")?;
+            self.allies.clear();
+            self.next_ally_scan = Instant::now();
+        }
+
         Ok(())
     }
 
     pub fn mend_now(&mut self) -> TrainerResult<()> {
         self.ensure_player()?;
         let ply = self.player()?.clone();
-        for &name in HEALTH_NAMES {
-            self.set_double(&ply, name, 100.0, false)?;
-        }
-        self.set_double(&ply, "Bleeding", 0.0, false)?;
-        self.set_double(&ply, "Stamina", 100.0, false)?;
-        self.set_double(&ply, "Exhaustion", 0.0, false)?;
-        for &name in CONSCIOUSNESS_NAMES {
-            self.set_double(&ply, name, 100.0, false)?;
-        }
-        for &name in PAIN_NAMES.iter().chain(LEG_ZERO_NAMES.iter()) {
-            self.set_double(&ply, name, 0.0, false)?;
-        }
+        self.heal_fighter_vitals(&ply)?;
         (self.notify)("Applied instant full mend to active fighter.");
         Ok(())
+    }
+
+    pub fn heal_allies_and_mercenaries(&mut self) -> TrainerResult<()> {
+        self.ensure_session()?;
+        let (healed_records, cleared_wounded) = self.heal_career_mercenaries()?;
+        let mut healed_allies = 0usize;
+        if self.combat.is_some() {
+            self.ensure_player()?;
+            let ply = self.player()?.clone();
+            let allies = self.scan_allies(&ply)?;
+            for ally in allies {
+                self.unreal.ensure_live(&ally)?;
+                if self.number(&ally, "Health")? > 0.0 {
+                    self.heal_fighter_vitals(&ally)?;
+                    healed_allies += 1;
+                }
+            }
+        }
+        (self.notify)(&format!(
+            "Healed {healed_allies} active ally(s), restored {healed_records} mercenary health record(s), and cleared {cleared_wounded} wounded flag(s)."
+        ));
+        Ok(())
+    }
+
+    fn clear_tarray(&mut self, obj: &GameObject, name: &str) -> TrainerResult<i32> {
+        let prop = self.unreal.property(obj, name, "ArrayProperty")?;
+        if prop.size != 16 {
+            return Err(TrainerError::Fatal(format!(
+                "Unexpected array size for {name}."
+            )));
+        }
+        self.ensure_session()?;
+        if obj.address != self.instance.address {
+            self.ensure_player()?;
+        }
+        self.unreal.ensure_live(obj)?;
+        self.backup()?;
+
+        let addr = obj.address + prop.offset as usize;
+        let raw = self.unreal.memory.read_bytes(addr, 16)?;
+        let prev_num = validate_tarray_header(&raw)?;
+        if prev_num != 0 {
+            self.unreal
+                .memory
+                .write_bytes(addr + 8, &0i32.to_le_bytes())?;
+        }
+        Ok(prev_num)
+    }
+
+    fn kill_living_hostiles(&mut self, hostiles: &[GameObject]) -> TrainerResult<bool> {
+        let mut killed_any = false;
+        for opponent in hostiles {
+            self.unreal.ensure_live(opponent)?;
+            if self.number(opponent, "Health")? > 0.0 {
+                self.set_bool(opponent, "Invulnerable", false, false)?;
+                self.set_bool(opponent, "Give Up", false, false)?;
+                self.set_bool(opponent, "Spawn On Death Blood Emitter", false, false)?;
+                self.set_double(opponent, "Health", -100.0, false)?;
+                self.set_double(opponent, "Head Health", -100.0, false)?;
+                self.set_double(opponent, "Neck Health", -100.0, false)?;
+                self.set_double(opponent, "Consciousness", -100.0, false)?;
+                killed_any = true;
+            }
+        }
+        Ok(killed_any)
     }
 
     fn resolve_force_win_bindings(&mut self) -> TrainerResult<ForceWinBindings> {
@@ -946,6 +1313,7 @@ impl Trainer {
         let all = self.unreal.all_objects(false)?;
 
         let mut game_modes = Vec::new();
+        let mut abyss_levels = Vec::new();
         let mut hostiles = Vec::new();
         let mut controllers = Vec::new();
 
@@ -955,6 +1323,8 @@ impl Trainer {
             }
             if self.unreal.is_a(&o, "BP_HalfSwordGameMode_C")? {
                 game_modes.push(o);
+            } else if self.unreal.is_a(&o, "Abyss_Map_Open_EA_C")? {
+                abyss_levels.push(o);
             } else if o.address != ply.address
                 && self.unreal.is_a(&o, "Willie_BP_C")?
                 && self.hostile(&o)?
@@ -970,22 +1340,22 @@ impl Trainer {
                 "Multiple match game modes found in the active level.".into(),
             ));
         }
+        if abyss_levels.len() > 1 {
+            return Err(TrainerError::Fatal(
+                "Multiple Abyss level scripts found in the active level.".into(),
+            ));
+        }
         let game_mode = game_modes.into_iter().next();
+        let abyss_level = abyss_levels.into_iter().next();
 
         for ch in hostiles.iter().chain(std::iter::once(&ply)) {
-            for &name in &[
-                "Invulnerable",
-                "Give Up",
-                "Vertex Paint Saving Initiated",
-                "Spawn On Death Blood Emitter",
-            ] {
+            for &name in &["Invulnerable", "Give Up", "Spawn On Death Blood Emitter"] {
                 let _ = self.unreal.boolean_property(ch, name)?;
             }
             for &name in &[
                 "Health",
                 "Head Health",
                 "Neck Health",
-                "Heart Health",
                 "Consciousness",
                 "Consciousness Cap",
             ] {
@@ -999,9 +1369,6 @@ impl Trainer {
             }
         }
 
-        let _ = self
-            .unreal
-            .boolean_property(&ply, "Match Won (Player)")?;
         if let Some(gm) = &game_mode {
             let enemy_count = self.unreal.property(gm, "Enemy Count", "IntProperty")?;
             if enemy_count.size != 4 {
@@ -1013,8 +1380,47 @@ impl Trainer {
             let _ = self.unreal.boolean_property(gm, "Match Won")?;
         }
 
+        if let Some(abyss) = &abyss_level {
+            for name in ["Current Opponents", "Enemy Array"] {
+                let arr = self.unreal.property(abyss, name, "ArrayProperty")?;
+                if arr.size != 16 {
+                    return Err(TrainerError::Fatal(format!(
+                        "Unsupported Abyss array layout for {name}."
+                    )));
+                }
+            }
+            let _ = self.unreal.boolean_property(abyss, "Map Initiated")?;
+
+            let inst = self.instance.clone();
+            let dead_opps = self
+                .unreal
+                .property(&inst, "Dead Opponents", "ArrayProperty")?;
+            if dead_opps.size != 16 {
+                return Err(TrainerError::Fatal(
+                    "Unsupported Abyss dead-opponents array layout.".into(),
+                ));
+            }
+            let souls = self
+                .unreal
+                .property(&inst, "Number of Souls in Hell", "IntProperty")?;
+            if souls.size != 4 {
+                return Err(TrainerError::Fatal(
+                    "Unsupported Abyss soul counter size.".into(),
+                ));
+            }
+            let play_mode = self
+                .unreal
+                .property(&inst, "Current Play Mode", "ByteProperty")?;
+            if play_mode.size != 1 {
+                return Err(TrainerError::Fatal(
+                    "Unsupported play mode property size.".into(),
+                ));
+            }
+        }
+
         Ok(ForceWinBindings {
             game_mode,
+            abyss_level,
             hostiles,
             controllers,
         })
@@ -1022,19 +1428,53 @@ impl Trainer {
 
     pub fn force_win(&mut self) -> TrainerResult<()> {
         let bindings = self.resolve_force_win_bindings()?;
-        let ply = self.player()?.clone();
+
+        if let Some(abyss) = bindings.abyss_level {
+            let inst = self.instance.clone();
+            let play_mode_prop = self
+                .unreal
+                .property(&inst, "Current Play Mode", "ByteProperty")?;
+            let play_mode = self
+                .unreal
+                .memory
+                .read_val::<u8>(inst.address + play_mode_prop.offset as usize)?;
+
+            if play_mode == 0 {
+                let souls_prop = self
+                    .unreal
+                    .property(&inst, "Number of Souls in Hell", "IntProperty")?;
+                self.clear_tarray(&abyss, "Current Opponents")?;
+                self.clear_tarray(&inst, "Dead Opponents")?;
+                self.put(&inst, &souls_prop, &0i32.to_le_bytes(), false)?;
+
+                if self.kill_living_hostiles(&bindings.hostiles)? {
+                    thread::sleep(Duration::from_millis(150));
+                    self.ensure_player()?;
+                }
+
+                self.clear_tarray(&abyss, "Enemy Array")?;
+                self.clear_tarray(&abyss, "Current Opponents")?;
+                self.clear_tarray(&inst, "Dead Opponents")?;
+                self.put(&inst, &souls_prop, &0i32.to_le_bytes(), false)?;
+                (self.notify)("Cleared remaining Abyss souls and triggered escape to the Tavern.");
+            } else {
+                self.kill_living_hostiles(&bindings.hostiles)?;
+                (self.notify)(
+                    "Defeated active Abyss enemies (Free Mode Abyss is endless; Career Abyss escapes automatically).",
+                );
+            }
+            return Ok(());
+        }
 
         if !bindings.hostiles.is_empty() {
             for opponent in &bindings.hostiles {
                 self.unreal.ensure_live(opponent)?;
                 self.set_bool(opponent, "Invulnerable", false, false)?;
                 self.set_bool(opponent, "Give Up", false, false)?;
-                self.set_bool(opponent, "Vertex Paint Saving Initiated", false, false)?;
                 self.set_bool(opponent, "Spawn On Death Blood Emitter", false, false)?;
                 self.set_double(opponent, "Health", 50.0, false)?;
                 self.set_double(opponent, "Head Health", 50.0, false)?;
                 self.set_double(opponent, "Neck Health", 50.0, false)?;
-                self.set_double(opponent, "Heart Health", 50.0, false)?;
                 self.set_double(opponent, "Consciousness", 50.0, false)?;
                 self.set_double(opponent, "Consciousness Cap", 100.0, false)?;
             }
@@ -1052,15 +1492,12 @@ impl Trainer {
                 self.set_double(opponent, "Health", -100.0, false)?;
                 self.set_double(opponent, "Head Health", -100.0, false)?;
                 self.set_double(opponent, "Neck Health", -100.0, false)?;
-                self.set_double(opponent, "Heart Health", -100.0, false)?;
                 self.set_double(opponent, "Consciousness", -100.0, false)?;
             }
             thread::sleep(Duration::from_millis(500));
         }
 
         self.ensure_player()?;
-        self.set_bool(&ply, "Vertex Paint Saving Initiated", false, false)?;
-        self.set_bool(&ply, "Match Won (Player)", true, false)?;
         if let Some(gm) = &bindings.game_mode {
             self.unreal.ensure_live(gm)?;
             let enemy_count = self.unreal.property(gm, "Enemy Count", "IntProperty")?;
@@ -1150,7 +1587,6 @@ impl Trainer {
         let props = CareerForgeProperties {
             weight,
             height: find_optional("Height_", "Player Character.Height"),
-            fat: find_optional("Fat_", "Player Character.Fat"),
             skill: find_optional("Skill_", "Player Character.Skill"),
         };
         self.career_props = Some(props.clone());
@@ -1217,9 +1653,6 @@ impl Trainer {
         if let (Some(val), Some(p)) = (req.height, props.height) {
             self.put(&inst, &p, &val.to_le_bytes(), false)?;
         }
-        if let (Some(val), Some(p)) = (req.fat, props.fat) {
-            self.put(&inst, &p, &val.to_le_bytes(), false)?;
-        }
         if let (Some(val), Some(p)) = (req.skill, props.skill) {
             self.put(&inst, &p, &val.to_le_bytes(), false)?;
         }
@@ -1276,10 +1709,6 @@ impl Trainer {
             .height
             .and_then(|p| self.unreal.memory.read_val::<f64>(inst.address + p.offset as usize).ok())
             .filter(|v| v.is_finite());
-        let career_fat = forge_props
-            .fat
-            .and_then(|p| self.unreal.memory.read_val::<f64>(inst.address + p.offset as usize).ok())
-            .filter(|v| v.is_finite());
         let career_skill = forge_props
             .skill
             .and_then(|p| self.unreal.memory.read_val::<f64>(inst.address + p.offset as usize).ok())
@@ -1308,6 +1737,7 @@ impl Trainer {
             .filter(|v| v.is_finite());
 
         let physique_editable = self.can_edit_career_physique()?;
+        let wounded_mercenaries = self.wounded_mercenary_count()?;
 
         if let Some(ply) = self.combat.as_ref().map(|c| c.player.clone()) {
             let pid = self.process_id();
@@ -1320,13 +1750,13 @@ impl Trainer {
                 funds,
                 speed,
                 opponents: self.opponents.len(),
+                allies: self.allies.len(),
+                wounded_mercenaries,
                 combat_ready: true,
                 exhaustion: Some(self.number(&ply, "Exhaustion")?),
-                temperature: Some(self.number(&ply, "Temperature")?),
                 rank_reputation,
                 career_weight: Some(career_weight),
                 career_height,
-                career_fat,
                 career_skill,
                 physique_editable,
                 player_damage_rate,
@@ -1343,13 +1773,13 @@ impl Trainer {
                 funds,
                 speed,
                 opponents: 0,
+                allies: 0,
+                wounded_mercenaries,
                 combat_ready: false,
                 exhaustion: None,
-                temperature: None,
                 rank_reputation,
                 career_weight: Some(career_weight),
                 career_height,
-                career_fat,
                 career_skill,
                 physique_editable,
                 player_damage_rate,
@@ -1394,6 +1824,22 @@ impl Trainer {
             forge_props.weight.name, forge_props.weight.offset
         );
 
+        let _ = self.merc_health_layout()?;
+        let inst = self.instance.clone();
+        let wounded_arr = self
+            .unreal
+            .property(&inst, "Wounded Mercenaries IDs", "ArrayProperty")?;
+        if wounded_arr.size != 16 {
+            return Err(TrainerError::Fatal(
+                "Unexpected array size for Wounded Mercenaries IDs.".into(),
+            ));
+        }
+        let _ = writeln!(
+            log,
+            "PASS career mercenaries health & wounded-ID bindings (wounded={}).",
+            status.wounded_mercenaries
+        );
+
         if !status.combat_ready {
             let _ = writeln!(
                 log,
@@ -1418,9 +1864,7 @@ impl Trainer {
                 [
                     "Stamina",
                     "Exhaustion",
-                    "Temperature",
                     "Bone Snapping",
-                    "Legs Tonus Far Step",
                     "Equipment Weight To Strength",
                     "Equipment Weight To Strength Upper",
                 ]
@@ -1433,6 +1877,15 @@ impl Trainer {
         for &name in STRENGTH_FLOAT_NAMES {
             let val = self.single_number(&ply, name)?;
             let _ = writeln!(log, "{name}: {val:.3}");
+        }
+        for &name in LEG_CLEAR_BOOL_NAMES {
+            let prop = self.unreal.boolean_property(&ply, name)?;
+            let val = self
+                .unreal
+                .memory
+                .read_val::<u8>(ply.address + prop.offset as usize)?
+                != 0;
+            let _ = writeln!(log, "{name}: {val}");
         }
         let muscle_rate = self.number(&ply, "Muscle Rate")?;
         let mass_scale = self.number(&ply, "Mass Scale (Set in BP)")?;
@@ -1470,14 +1923,28 @@ impl Trainer {
                 "PASS weaken-enemies health, stamina, consciousness and invulnerability bindings."
             );
         }
+        let allies = self.scan_allies(&ply)?;
+        for ally in &allies {
+            self.unreal.ensure_live(ally)?;
+            for &name in &["Health", "Stamina", "Consciousness"] {
+                let _ = self.number(ally, name)?;
+            }
+            let _ = self.unreal.boolean_property(ally, "Invulnerable")?;
+        }
+        let _ = writeln!(log, "Allied NPCs resolved: {}.", allies.len());
         let match_bindings = self.resolve_force_win_bindings()?;
         let _ = writeln!(
             log,
-            "PASS force-win bindings: {} hostile character(s), {} AI controller(s), game mode {}.",
+            "PASS force-win bindings: {} hostile character(s), {} AI controller(s), game mode {}, abyss {}.",
             match_bindings.hostiles.len(),
             match_bindings.controllers.len(),
             if match_bindings.game_mode.is_none() {
                 "optional/unavailable"
+            } else {
+                "validated"
+            },
+            if match_bindings.abyss_level.is_none() {
+                "not in abyss"
             } else {
                 "validated"
             }
@@ -1519,11 +1986,7 @@ impl Trainer {
         let run_result: TrainerResult<()> = (|| {
             let invuln = self.unreal.property(&ply, "Invulnerable", "BoolProperty")?;
             check_prop(self, &mut saved, log, &ply, &invuln, &[1])?;
-            for &(name, val) in &[
-                ("Bleeding", 0.0f64),
-                ("Exhaustion", 0.0f64),
-                ("Temperature", 1.0f64),
-            ] {
+            for &(name, val) in &[("Bleeding", 0.0f64), ("Exhaustion", 0.0f64)] {
                 let p = self.double_property(&ply, name)?;
                 check_prop(self, &mut saved, log, &ply, &p, &val.to_le_bytes())?;
             }
@@ -1585,7 +2048,6 @@ impl Trainer {
                 weightless_armor: true,
                 iron_stance: true,
                 zero_exhaustion: true,
-                thermal_equilibrium: true,
                 ..Default::default()
             };
             for _ in 0..20 {
@@ -1597,7 +2059,6 @@ impl Trainer {
                     || (st.strength.unwrap_or(0.0) - expected_orient).abs() > 0.001
                     || (st.speed.unwrap_or(0.0) - 1.1).abs() > 0.0001
                     || st.exhaustion.unwrap_or(1.0) > 0.01
-                    || (st.temperature.unwrap_or(0.0) - 1.0).abs() > 0.05
                     || self.number(&ply, "Bone Snapping")? != 0.0
                 {
                     return Err(TrainerError::Fatal(
@@ -1810,6 +2271,7 @@ pub enum PendingCommand {
     AddFunds(i32),
     CareerForge(CareerForgeRequest),
     MendNow,
+    HealAllies,
     ForceWin,
 }
 
@@ -1902,6 +2364,10 @@ impl ControllerBridge {
             PendingCommand::MendNow => {
                 guard.snapshot.badge = LinkBadge::Applying;
                 guard.snapshot.connection_text = "Mending active fighter...".into();
+            }
+            PendingCommand::HealAllies => {
+                guard.snapshot.badge = LinkBadge::Applying;
+                guard.snapshot.connection_text = "Healing allies & career mercenaries...".into();
             }
             PendingCommand::ForceWin => {
                 guard.snapshot.badge = LinkBadge::Applying;
@@ -2044,6 +2510,10 @@ impl ControllerBridge {
                                 t.mend_now()?;
                                 force_status_refresh = true;
                             }
+                            PendingCommand::HealAllies => {
+                                t.heal_allies_and_mercenaries()?;
+                                force_status_refresh = true;
+                            }
                             PendingCommand::ForceWin => {
                                 t.force_win()?;
                                 force_status_refresh = true;
@@ -2124,7 +2594,6 @@ impl ControllerBridge {
                             g.snapshot.status.stamina = None;
                             g.snapshot.status.consciousness = None;
                             g.snapshot.status.exhaustion = None;
-                            g.snapshot.status.temperature = None;
                             g.snapshot.status.physique_editable = false;
                         }
                         if let Some(mut t) = trainer.take() {
@@ -2276,5 +2745,42 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[test]
+    fn tarray_header_validation() {
+        let mut valid = [0u8; 16];
+        valid[0..8].copy_from_slice(&0x1234_5678i64.to_le_bytes());
+        valid[8..12].copy_from_slice(&71i32.to_le_bytes());
+        valid[12..16].copy_from_slice(&102i32.to_le_bytes());
+        assert_eq!(validate_tarray_header(&valid).unwrap(), 71);
+
+        let empty_null = [0u8; 16];
+        assert_eq!(validate_tarray_header(&empty_null).unwrap(), 0);
+
+        assert!(validate_tarray_header(&[0u8; 12]).is_err());
+
+        let mut neg_num = valid;
+        neg_num[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+        assert!(validate_tarray_header(&neg_num).is_err());
+
+        let mut max_lt_num = valid;
+        max_lt_num[12..16].copy_from_slice(&50i32.to_le_bytes());
+        assert!(validate_tarray_header(&max_lt_num).is_err());
+
+        let mut null_ptr_nonempty = valid;
+        null_ptr_nonempty[0..8].copy_from_slice(&0i64.to_le_bytes());
+        assert!(validate_tarray_header(&null_ptr_nonempty).is_err());
+    }
+
+    #[test]
+    fn bitset_allocation_checks() {
+        let words = [0b0000_0101u32, 0b1000_0000_0000_0000_0000_0000_0000_0000u32];
+        assert!(bitset_is_allocated(&words, 0));
+        assert!(!bitset_is_allocated(&words, 1));
+        assert!(bitset_is_allocated(&words, 2));
+        assert!(!bitset_is_allocated(&words, 31));
+        assert!(bitset_is_allocated(&words, 63));
+        assert!(!bitset_is_allocated(&words, 64));
     }
 }

@@ -103,7 +103,7 @@ fn main() {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Half Sword | The Fool's Favour (Royal Folio v2.0)")
+        .with_title("Half Sword | The Fool's Favour (Royal Folio v2.0.1)")
         .with_inner_size([1240.0, 840.0])
         .with_min_inner_size([1060.0, 720.0]);
     if let Some(icon) = decode_icon_data() {

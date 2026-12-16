@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.0.1 - 2026-12-16
+
+- **Half Sword 0.6.1.5 Rollback Compatibility (Steam Build 24185754)**:
+  - Fixed live `Willie_BP_C` validation, `Heal Now`, `Unbreakable Legs`, and `Force Win / Unstick` bindings against the rolled-back `0.6.1.5` build by removing `0.7`-only properties (`Heart Health`, `Temperature`, `Leg R/L Dislocation State`, `Leg R/L Strain`, `Legs Tonus Far Step`, `Vertex Paint Saving Initiated`, and `Match Won (Player)`).
+  - Updated `Unbreakable Legs` and `Heal Now` to clear `0.6.1.5`'s `Leg R Broken`, `Leg L Broken`, `Leg R Dislocated`, and `Leg L Dislocated` booleans (plus `OPTIONAL_PAIN_NAMES` in `Heal Now`), covering all 11 remaining health zones (`Health` + 10 body-part health zones).
+  - Added **Career Abyss Escape** support to **Force Win / Unstick** (`Abyss_Map_Open_EA_C`): clears remaining queued souls (`Current Opponents`, `Dead Opponents`, `Number of Souls in Hell`), finishes active Abyss enemies, and clears `Enemy Array` so the escape-to-Tavern sequence triggers automatically (without modifying Career `Dead Opponents` in endless Free Mode Abyss).
+  - Added **Protect & Heal Teammates (Mercenaries)** toggle and one-shot **Heal Allies & Mercenaries** button on Tab 1: keeps living same-team allies (`Team Int != 0`) invulnerable and healed during combat, restores `GI_Settings_C.Mercenaries Health` (`Str_Character_Body_Condition`) records to `100`, and clears `Wounded Mercenaries IDs` so hired mercenaries stay healthy for the next match.
+- **Removed Options No Longer Relevant in `0.6.1.5`**:
+  - Removed **Normal Body Temperature** (`Temperature` survival mechanic does not exist in `0.6.1.5`) and the telemetry `Temp` subline (replaced with `KO Gauge`).
+  - Removed **Unlock All Combat Moves** (`Skill Unlock Body Crouch/Dodge/Kick/Slomo` have zero Blueprint bytecode references in `0.6.1.5`).
+  - Removed **Body Fat** from **Character Size & Build** (`Str_Passport_Character1` in `0.6.1.5` only contains `Height_`, `Weight_`, and `Skill_`).
+- **Kept & Verified Active in `0.6.1.5`**: `Invulnerability`, `Infinite Health & No Bleeding`, `Infinite Stamina`, `Never Knocked Out`, `Unbreakable Legs`, `No Pain`, `No Exhaustion`, `Weak Enemies`, `Super Strength`, `No Armor Weight Penalty`, `Game Speed`, `Damage Multipliers`, `Money`, `Rank Reputation`, `Character Size & Build` (`Weight`, `Height`, `Skill`), `Force Win / Unstick`, and `Repair Bloated Save`.
+
+Validation: `cargo test` (10/10 unit, `TArray`/bitset validation, GVAS save-repair, and multi-resolution UI bounds/zero-overlap checks at `1060x720`, `1240x840`, and `1920x1080`) passed, `cargo rustc --bin HalfSwordTrainer --release -- -D warnings` built with 0 warnings, `--self-test` passed, read-only `--verify` attached cleanly to live Half Sword `0.6.1.5` (`PID 28284`) across both Abyss and arena scenes and validated all player, session, physique, Force-Win/Abyss, and mercenary health/wounded-ID bindings, and `--verify-save-repair` reduced a temporary copy of the `0.6.1.5` `GameProgress.sav` from `3,275,352` to `1,220,441` bytes (`77 -> 0` Dead Opponents) with SHA-256 backup and unrelated-byte verification.
+
 ## v2.0.0 - 2026-12-05
 
 - **Complete Native Rust Rebuild (`rust-trainer/`)**: Rebuilt **Half Sword Trainer — The Fool's Favour** from scratch in Rust (`eframe`/`egui` 0.29, Win32 process/memory & DWM APIs, pure-Rust RFC 6234 SHA-256, and embedded multi-resolution icon/`VERSIONINFO` resources) as a standalone Windows x64 executable with zero `.NET` runtime dependency.

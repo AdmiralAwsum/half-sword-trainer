@@ -56,16 +56,16 @@ impl LoadoutPreset {
     pub fn summary(self) -> &'static str {
         match self {
             Self::GodMode => {
-                "Invulnerability, Infinite Health, Infinite Stamina, Never Knocked Out, Unbreakable Legs, No Pain, No Exhaustion & Normal Temp."
+                "Invulnerability, Infinite Health, Infinite Stamina, Never Knocked Out, Unbreakable Legs, No Pain & No Exhaustion."
             }
             Self::InfiniteStaminaOnly => {
-                "Infinite Stamina, No Exhaustion, No Pain & Normal Temp (normal damage)."
+                "Infinite Stamina, No Exhaustion & No Pain (normal damage)."
             }
             Self::SuperJuggernaut => {
-                "God Mode + 5x Super Strength, No Armor Weight & Unlock All Moves."
+                "God Mode + 5x Super Strength & No Armor Weight."
             }
             Self::SlowMoCombat => {
-                "0.60x Game Speed + Infinite Stamina, Never Knocked Out, Unbreakable Legs & Unlock All Moves."
+                "0.60x Game Speed + 2x Super Strength, Infinite Stamina, Never Knocked Out & Unbreakable Legs."
             }
         }
     }
@@ -80,7 +80,7 @@ pub struct TrainerOptions {
     pub unshakable_composure: bool,
     pub pain_immunity: bool,
     pub zero_exhaustion: bool,
-    pub thermal_equilibrium: bool,
+    pub protect_allies: bool,
     pub arena_handicap: bool,
     pub handicap_mode: EnemyHandicapMode,
 
@@ -90,7 +90,6 @@ pub struct TrainerOptions {
     pub weightless_armor: bool,
     pub iron_stance: bool,
     pub leg_bracing_tonus: f64,
-    pub master_footwork: bool,
     pub chronos_dilation: bool,
     pub game_speed: f64,
     pub custom_damage_rates: bool,
@@ -111,7 +110,7 @@ impl Default for TrainerOptions {
             unshakable_composure: false,
             pain_immunity: false,
             zero_exhaustion: false,
-            thermal_equilibrium: false,
+            protect_allies: false,
             arena_handicap: false,
             handicap_mode: EnemyHandicapMode::GlassJaw,
 
@@ -120,7 +119,6 @@ impl Default for TrainerOptions {
             weightless_armor: false,
             iron_stance: false,
             leg_bracing_tonus: 2.5,
-            master_footwork: false,
             chronos_dilation: false,
             game_speed: 1.0,
             custom_damage_rates: false,
@@ -167,12 +165,11 @@ impl TrainerOptions {
         self.unshakable_composure = false;
         self.pain_immunity = false;
         self.zero_exhaustion = false;
-        self.thermal_equilibrium = false;
+        self.protect_allies = false;
         self.arena_handicap = false;
         self.titan_might = false;
         self.weightless_armor = false;
         self.iron_stance = false;
-        self.master_footwork = false;
         self.chronos_dilation = false;
         self.custom_damage_rates = false;
         self.renown_floor_enabled = false;
@@ -187,7 +184,7 @@ impl TrainerOptions {
             self.iron_stance,
             self.pain_immunity,
             self.zero_exhaustion,
-            self.thermal_equilibrium,
+            self.protect_allies,
             self.arena_handicap,
         ]
         .into_iter()
@@ -199,7 +196,6 @@ impl TrainerOptions {
         [
             self.titan_might,
             self.weightless_armor,
-            self.master_footwork,
             self.iron_stance,
             self.chronos_dilation,
             self.custom_damage_rates,
@@ -217,12 +213,11 @@ impl TrainerOptions {
             self.unshakable_composure,
             self.pain_immunity,
             self.zero_exhaustion,
-            self.thermal_equilibrium,
+            self.protect_allies,
             self.arena_handicap,
             self.titan_might,
             self.weightless_armor,
             self.iron_stance,
-            self.master_footwork,
             self.chronos_dilation,
             self.custom_damage_rates,
             self.renown_floor_enabled,
@@ -243,13 +238,11 @@ impl TrainerOptions {
                 self.iron_stance = true;
                 self.pain_immunity = true;
                 self.zero_exhaustion = true;
-                self.thermal_equilibrium = true;
             }
             LoadoutPreset::InfiniteStaminaOnly => {
                 self.endless_stamina = true;
                 self.pain_immunity = true;
                 self.zero_exhaustion = true;
-                self.thermal_equilibrium = true;
             }
             LoadoutPreset::SuperJuggernaut => {
                 self.sovereign_ward = true;
@@ -258,18 +251,15 @@ impl TrainerOptions {
                 self.unshakable_composure = true;
                 self.pain_immunity = true;
                 self.zero_exhaustion = true;
-                self.thermal_equilibrium = true;
                 self.titan_might = true;
                 self.might_multiplier = 5.0;
                 self.weightless_armor = true;
                 self.iron_stance = true;
-                self.master_footwork = true;
             }
             LoadoutPreset::SlowMoCombat => {
                 self.endless_stamina = true;
                 self.unshakable_composure = true;
                 self.iron_stance = true;
-                self.master_footwork = true;
                 self.titan_might = true;
                 self.might_multiplier = 2.0;
                 self.chronos_dilation = true;
@@ -283,7 +273,6 @@ impl TrainerOptions {
 pub struct CareerForgeRequest {
     pub weight: f64,
     pub height: Option<f64>,
-    pub fat: Option<f64>,
     pub skill: Option<f64>,
 }
 
@@ -292,7 +281,6 @@ impl Default for CareerForgeRequest {
         Self {
             weight: 0.5,
             height: None,
-            fat: None,
             skill: None,
         }
     }
@@ -310,11 +298,6 @@ pub fn validate_career_forge(req: &CareerForgeRequest) -> Result<(), String> {
     if let Some(h) = req.height {
         if !h.is_finite() || !(0.0..=2.0).contains(&h) {
             return Err("Career height must be between 0.0 and 2.0.".into());
-        }
-    }
-    if let Some(f) = req.fat {
-        if !f.is_finite() || !(-1.0..=1.0).contains(&f) {
-            return Err("Career bulk/fat must be between -1.0 and 1.0.".into());
         }
     }
     if let Some(s) = req.skill {
@@ -384,7 +367,6 @@ mod tests {
         validate_career_forge(&CareerForgeRequest {
             weight: 3.5,
             height: Some(0.65),
-            fat: Some(-0.5),
             skill: Some(1.0),
         })
         .unwrap();

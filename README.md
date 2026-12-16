@@ -1,12 +1,12 @@
 # Half Sword Trainer — The Fool's Favour
 
-A standalone native Windows x64 **Rust** trainer for **Half Sword 0.7 Hotfix 4** (Steam build **26820056**). Trainer version **2.0.0 (Native Rust Edition)**.
+A standalone native Windows x64 **Rust** trainer for **Half Sword 0.6.1.5** (Steam build **24185754**). Trainer version **2.0.1 (Native Rust Edition)**.
 
 See [CHANGELOG.md](./CHANGELOG.md) for the full version history. The active Rust source lives in [`./rust-trainer`](./rust-trainer); the legacy `v1.7.0` C#/WinForms source remains in the repository root for historical reference.
 
 ## Download & Quick Start
 
-1. Download `HalfSwordTrainer-v2.0.0-win-x64.zip` from [Releases](https://github.com/AdmiralAwsum/half-sword-trainer/releases/latest).
+1. Download `HalfSwordTrainer-v2.0.1-win-x64.zip` from [Releases](https://github.com/AdmiralAwsum/half-sword-trainer/releases/latest).
 2. Extract **all** files to a writable folder and run `HalfSwordTrainer.exe`. Do not run it directly inside the ZIP (`backups\` and `trainer-errors.log` are written next to the executable).
 3. **Zero runtime dependencies**: compiled as a single native Windows x64 binary (`eframe`/`egui` + Win32 APIs). No `.NET` Desktop Runtime, Cheat Engine, DLL injection, game file patching, or external loader is required.
 4. Run at the same elevation as Half Sword. Only one running Half Sword instance is supported.
@@ -39,10 +39,10 @@ Global hotkeys work while Half Sword is in focus and can be enabled/disabled fro
 ## Quick Presets (Left Panel)
 
 Located directly beneath the embedded jester portrait for one-click staging:
-* **God Mode**: turns on Invulnerability, Infinite Health & No Bleeding, Infinite Stamina, Never Knocked Out, Unbreakable Legs, No Pain, No Exhaustion, and Normal Body Temperature.
-* **Infinite Stamina**: turns on Infinite Stamina, No Exhaustion, No Pain, and Normal Body Temperature while keeping normal damage.
-* **Super Juggernaut**: enables **God Mode** plus **5.0x Super Strength**, **No Armor Weight Penalty**, and **Unlock All Combat Moves**.
-* **Slow-Mo (0.6x)**: sets **Game Speed** to `0.60x`, **Super Strength** to `2.0x`, and enables Infinite Stamina, Never Knocked Out, Unbreakable Legs, and Unlock All Combat Moves.
+* **God Mode**: turns on Invulnerability, Infinite Health & No Bleeding, Infinite Stamina, Never Knocked Out, Unbreakable Legs, No Pain, and No Exhaustion.
+* **Infinite Stamina**: turns on Infinite Stamina, No Exhaustion, and No Pain while keeping normal damage.
+* **Super Juggernaut**: enables **God Mode** plus **5.0x Super Strength** and **No Armor Weight Penalty**.
+* **Slow-Mo (0.6x)**: sets **Game Speed** to `0.60x`, **Super Strength** to `2.0x`, and enables Infinite Stamina, Never Knocked Out, and Unbreakable Legs.
 * **`ALL OFF`**: clears every toggle without resetting your custom slider or numeric values.
 
 ---
@@ -50,19 +50,22 @@ Located directly beneath the embedded jester portrait for one-click staging:
 ## Complete Feature Reference
 
 ### Always-Visible Top Telemetry & Match Actions
-* **HEALTH / STAMINA / CONSCIOUSNESS**: live 10-segment telemetry bars (`--` when outside a fight), with live `Exh` (Exhaustion) and `Temp` (Temperature) readouts.
-* **Heal Now (`[F8]`)**: one-shot combat heal that refills general + all 11 named body-part health zones, stamina, consciousness, consciousness cap, and leg consciousness to `100`, while clearing bleeding, exhaustion, groin/liver pain, and leg strain/dislocation states without leaving continuous locks enabled.
-* **Force Win / Unstick** (two-step confirmation: **`FORCE WIN / UNSTICK`** → **`CLICK TO CONFIRM WIN`**): combat-only one-shot action that clears stuck death and vertex-paint flags on hostile `Willie_BP_C` fighters and `AI_BP_C` controllers, briefly restores hostiles (`50.0`) so Unreal can re-run their death transition, drops them to `-100.0`, and sets `Match Won (Player)`, `Enemy Count = 0`, `All Enemies Dead = true`, and `Match Won = true` on `BP_HalfSwordGameMode_C`. Cannot be undone for the current bout and does not promise career rewards or tournament progression.
+* **HEALTH / STAMINA / CONSCIOUSNESS**: live 10-segment telemetry bars (`--` when outside a fight), with live `Exh` (Exhaustion) readout.
+* **Heal Now (`[F8]`)**: one-shot combat heal that refills general + all 10 named body-part health zones (11 zones total), stamina, consciousness, consciousness cap, and leg consciousness to `100`, while clearing bleeding, exhaustion, groin/liver/upper/lower body/leg pain, and leg break/dislocation flags without leaving continuous locks enabled.
+* **Force Win / Unstick** (two-step confirmation: **`FORCE WIN / UNSTICK`** → **`CLICK TO CONFIRM WIN`**): combat-only one-shot action:
+  * **Arena bouts**: clears stuck death flags on hostile `Willie_BP_C` fighters and `AI_BP_C` controllers, briefly restores hostiles (`50.0`) so Unreal can re-run their death transition, drops them to `-100.0`, and sets `Enemy Count = 0`, `All Enemies Dead = true`, and `Match Won = true` on `BP_HalfSwordGameMode_C`.
+  * **Career Abyss** (`Abyss_Map_Open_EA_C`): clears remaining queued souls (`Current Opponents`, `Dead Opponents`, `Number of Souls in Hell`), finishes active enemies, and clears `Enemy Array` so the game's escape sequence triggers and returns you to the Tavern with carried loot. (In endless Free Mode Abyss, finishes active enemies without modifying Career `Dead Opponents`.)
+  * Cannot be undone for the current bout/run and does not promise career rewards or tournament progression.
 
 ### Tab 1 — `PLAYER & ENEMIES`
 * **Invulnerability (God Mode) `[F1]`**: continuously and reversibly holds `Willie_BP_C.Invulnerable = true`.
-* **Infinite Health & No Bleeding `[F2]`**: continuously refills `Health`, `Head Health`, `Body Upper Health`, `Body Lower Health`, `Arm_R Health`, `Arm_L Health`, `Leg_R Health`, `Leg_L Health`, `Neck Health`, `Back Health`, `Heart Health`, and `Head Health (Crush)` to `100`, and holds `Bleeding = 0`. Cannot reattach severed limbs or resurrect an already-dead character—enable before taking fatal damage.
+* **Infinite Health & No Bleeding `[F2]`**: continuously refills `Health`, `Head Health`, `Body Upper Health`, `Body Lower Health`, `Arm_R Health`, `Arm_L Health`, `Leg_R Health`, `Leg_L Health`, `Neck Health`, `Back Health`, and `Head Health (Crush)` to `100`, and holds `Bleeding = 0`. Cannot reattach severed limbs or resurrect an already-dead character—enable before taking fatal damage.
 * **Infinite Stamina `[F3]`**: continuously holds `Stamina = 100`.
 * **Never Knocked Out `[F4]`**: continuously holds `Consciousness`, `Consciousness Cap`, and `Consciousness 2 (Legs)` at `100`.
-* **Unbreakable Legs**: reversibly holds player-only `Bone Snapping = 0` (hostile NPCs remain unaffected), clears `Leg R/L Dislocation State`, `Leg R/L Strain`, and `Pain Leg R/L`, keeps `Consciousness 2 (Legs) = 100` and `Legs Tonus Far Step = 1`, and applies the leg joint tonus configured on Tab 2 (default `2.5x`). Enable before taking leg hits; cannot repair an already-broken joint.
+* **Unbreakable Legs**: reversibly holds player-only `Bone Snapping = 0` (hostile NPCs remain unaffected), clears `Leg R/L Broken`, `Leg R/L Dislocated`, and `Pain Leg R/L`, keeps `Consciousness 2 (Legs) = 100`, and applies the leg joint tonus configured on Tab 2 (default `2.5x`). Enable before taking leg hits; cannot repair an already-broken joint.
 * **No Pain**: continuously clears `Ball Pain`, `Liver Pain`, and (when present) `Pain Lower Body` and `Pain Upper Body` to `0`.
-* **No Exhaustion**: continuously holds `Exhaustion = 0`.
-* **Normal Body Temperature**: continuously holds `Temperature = 1.0` (the game's neutral baseline). Does not modify armor insulation properties.
+* **No Exhaustion**: continuously holds `Exhaustion = 0` so stamina recovery never degrades.
+* **Protect & Heal Teammates (Mercenaries)**: continuously holds `Invulnerable = true` (reversibly) and full vitals/stamina/consciousness on living same-team allies (`Team Int != 0` and matching the player's team; FFA `Team Int == 0` fighters are excluded), while restoring `GI_Settings_C.Mercenaries Health` records to `100` and clearing `Wounded Mercenaries IDs` so hired mercenaries never miss the next match. Includes the one-shot **`HEAL ALLIES & MERCENARIES`** button (works both in combat and in the Tavern).
 * **Weak Enemies `[F7]`**: targets living hostile `Willie_BP_C` NPCs in the player's current level only (excludes the possessed player and same-team allies; team `0` uses the game's free-for-all rule), with 3 selectable modes:
   * **`1-Hit Kill / KO`**: clears hostile `Invulnerable` and clamps `Health <= 1`, `Consciousness <= 1`, and `Stamina = 0`. Finish enemies normally; does not grant a match win directly.
   * **`0 Enemy Stamina`**: drains hostile `Stamina = 0` while leaving their health untouched for full-HP duels.
@@ -71,7 +74,6 @@ Located directly beneath the embedded jester portrait for one-click staging:
 ### Tab 2 — `STRENGTH & SPEED`
 * **Super Strength `[F5]`** (`1.0x–50.0x`, default `3.0x`, chips `1.5x / 3x / 5x / 10x / 25x / 50x`): scales live physical-animation orientation/angular drive (`Orientation Strength`, `Angular Strength`), force ceilings (`Max Linear Force`, `Max Angular Force`), and grab limits (`R Grab Force Limit`, `L Grab Force Limit`) from their original baselines, removes armor weight penalties (`Equipment Weight To Strength` & `Upper` = `1.0`), and holds `All Body Tonus = 100` plus upper-body/arm tonus `>= 1.0`. Extreme multipliers can destabilize physics; disabling restores original baseline drive/force values.
 * **No Armor Weight Penalty**: standalone reversible toggle that holds `Equipment Weight To Strength` and `Equipment Weight To Strength Upper` at `1.0` without scaling strength multipliers.
-* **Unlock All Combat Moves**: reversibly unlocks `Skill Unlock Body Crouch`, `Skill Unlock Body Dodge`, `Skill Unlock Body Kick`, and `Skill Unlock Body Slomo` on your fighter when supported by the pawn.
 * **Unbreakable Legs & Stiffness** (`1.0x–5.0x`, default `2.5x`, chips `1.5x / 2.5x / 3.5x / 5.0x`): synced with **Unbreakable Legs** on Tab 1 and adjusts `Leg R Tonus` and `Leg L Tonus`.
 * **Game Speed (Slow-Mo / Fast) `[F6]`** (`0.10x–5.00x`, default `1.00x`, chips `0.25x / 0.50x / 1.00x / 1.50x / 2.00x`): reversibly holds `WorldSettings.TimeDilation`. Extreme values can destabilize physics.
 * **Damage Multipliers**: reversibly scales `Player Damage Rate` (`0.0x–5.0x`) and `NPC Damage Rate` (`0.0x–10.0x`) on `GI_Settings_C` with live readbacks.
@@ -79,10 +81,10 @@ Located directly beneath the embedded jester portrait for one-click staging:
 ### Tab 3 — `MONEY & CAREER`
 * **Money (Player Funds)**: displays live purse value and allows exact writes (`0–1,000,000,000`) via **`SET MONEY`** or one-click grants (**`+1,000`**, **`+10,000`**, **`+100,000`**, **`MAX (1B)`**). Menus may need reopening to refresh displayed currency; normal game saves may persist the change.
 * **Rank Reputation (Unlock Tournaments)**: while enabled, holds `Reputation on Rank` at or above the entered floor (default `1,500`, chips `50 / 300 / 750 / 1500 / 5000`); never lowers reputation you already earned. Meets the `50–1,500` thresholds in the game's tournament generator, though other daily/event conditions still apply normally.
-* **Character Size & Build (Next Spawn)**: career-menu-only editor (disabled in combat and Free Mode). Reads the saved `Player Character` passport without clamping and lets you apply **`Muscle / Weight`** (`0.0` lean, `0.5` default, `1.0` normal max, `2.0–10.0` giant/overpowered; presets `Lean (0)`, `Default (0.5)`, `Max (1)`, `Giant (4)`, `Titan (10)`), plus optional **`Height`** (`0.0–2.0`), **`Fat`** (`-1.0–1.0`), and **`Skill`** (`0.0–1.0`) for the next character spawn. Leave combat, apply in a career menu, then spawn into a match so the game rebuilds morphs, mass, and joints together.
+* **Character Size & Build (Next Spawn)**: career-menu-only editor (disabled in combat and Free Mode). Reads the saved `Player Character` passport without clamping and lets you apply **`Muscle / Weight`** (`0.0` lean, `0.5` default, `1.0` normal max, `2.0–10.0` giant/overpowered; presets `Lean (0)`, `Default (0.5)`, `Max (1)`, `Giant (4)`, `Titan (10)`), plus optional **`Height`** (`0.0–2.0`) and **`Skill`** (`0.0–1.0`) for the next character spawn. Leave combat, apply in a career menu, then spawn into a match so the game rebuilds morphs, mass, and joints together.
 
 ### Tab 4 — `SAVE REPAIR & LOGS`
-* **Repair Bloated Save (`GameProgress.sav`)**: available completely offline without launching Half Sword. Fixes multi-megabyte save bloat caused by the game's `Dead Opponents` array storing full defeated-character vertex-paint blobs:
+* **Repair Bloated Save (`GameProgress.sav`)**: available completely offline without launching Half Sword. Clears accumulated entries in the game's `Dead Opponents` array in `GameProgress.sav`:
   1. Exit Half Sword completely and wait for Steam Cloud to finish syncing.
   2. Click **`CHECK SAVE SIZE`** to inspect `GameProgress.sav` (displays current MiB, stored opponent count, and expected repaired size).
   3. Click **`CONFIRM REPAIR`** (or **`CANCEL`** to abort).
@@ -98,7 +100,7 @@ Located directly beneath the embedded jester portrait for one-click staging:
 * Discovers Unreal Engine 5 `FNamePool` and `FUObjectArray` dynamically in the game module's `.data` section, then resolves all fields via `UStruct` / `FField` reflection with explicit type, byte-size, struct-bounds, and boolean-layout checks instead of hardcoded gameplay offsets.
 * Validates object-array identity and serial numbers (`EnsureLive`) and `LocalPlayer` <-> `PlayerController` back-references before every write.
 * Scene transitions, GC, and normal game exits cleanly pause writes and discard stale overrides rather than writing to freed addresses.
-* Reversible overrides (`Invulnerable`, `TimeDilation`, `Super Strength` drive/force caps, `No Armor Weight Penalty`, `Bone Snapping`, `Unlock All Combat Moves`, and `Damage Multipliers`) are restored when disabled, on **`TURN ALL OFF [F9]`**, or on clean exit if the target object is still live and unaltered by the game.
+* Reversible overrides (`Invulnerable`, `TimeDilation`, `Super Strength` drive/force caps, `No Armor Weight Penalty`, `Bone Snapping`, and `Damage Multipliers`) are restored when disabled, on **`TURN ALL OFF [F9]`**, or on clean exit if the target object is still live and unaltered by the game.
 
 ---
 

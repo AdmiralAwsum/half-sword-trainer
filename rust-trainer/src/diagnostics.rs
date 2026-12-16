@@ -22,12 +22,9 @@ fn matches_willie_interest(name: &str) -> bool {
     const TERMS: &[&str] = &[
         "stamina",
         "exhaust",
-        "temper",
         "fatigue",
         "recover",
         "rest",
-        "heat",
-        "cold",
         "player",
         "controller",
         "muscle",
@@ -50,14 +47,12 @@ fn matches_type_interest(name: &str) -> bool {
     const TERMS: &[&str] = &[
         "reputation",
         "exhaustion",
-        "temperature",
         "tournament",
         "fatigue",
         "muscle",
         "strength",
         "morph",
         "physique",
-        "fatness",
         "body size",
         "bodysize",
         "body scale",
@@ -108,7 +103,6 @@ pub fn inspect(log: &mut dyn Write) -> TrainerResult<()> {
                     p.name.as_str(),
                     "Reputation on Rank"
                         | "Exhaustion"
-                        | "Temperature"
                         | "Muscle Power"
                         | "Muscle Rate"
                 ) && seen_meta.insert(p.metadata)
@@ -204,7 +198,6 @@ pub fn inspect(log: &mut dyn Write) -> TrainerResult<()> {
 
             if contains_ci(&obj.name, "reput")
                 || contains_ci(&obj.name, "tourn")
-                || contains_ci(&obj.name, "temper")
                 || contains_ci(&obj.name, "exhaust")
             {
                 let outer_name = unreal.object_name(obj.outer)?;
@@ -325,15 +318,12 @@ pub fn inspect(log: &mut dyn Write) -> TrainerResult<()> {
                     p.name.as_str(),
                     "Invulnerable"
                         | "Give Up"
-                        | "Vertex Paint Saving Initiated"
                         | "Spawn On Death Blood Emitter"
                         | "Health"
                         | "Head Health"
                         | "Neck Health"
-                        | "Heart Health"
                         | "Consciousness"
                         | "Consciousness Cap"
-                        | "Match Won (Player)"
                 );
             if !include {
                 continue;

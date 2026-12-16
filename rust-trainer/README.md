@@ -1,6 +1,6 @@
 # Half Sword Trainer — Rust Crate (`rust-trainer`)
 
-Native Windows x64 Rust implementation (**v2.0.0**) of **Half Sword Trainer — The Fool's Favour** for **Half Sword 0.7 Hotfix 4 (Steam build 26820056)**.
+Native Windows x64 Rust implementation (**v2.0.1**) of **Half Sword Trainer — The Fool's Favour** for **Half Sword 0.6.1.5 (Steam build 24185754)**.
 
 For the complete player guide, hotkey table, and feature-by-feature reference, see [../README.md](../README.md) and [../CHANGELOG.md](../CHANGELOG.md).
 
